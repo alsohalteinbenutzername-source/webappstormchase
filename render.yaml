@@ -1,0 +1,16 @@
+﻿services:
+  - type: web
+    name: webappstormchase
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: STORMCHASE_WEB_STORAGE_SECRET
+        generateValue: true
+      - key: STORMCHASE_SUPABASE_URL
+        sync: false
+      - key: STORMCHASE_SUPABASE_PUBLISHABLE_KEY
+        sync: false

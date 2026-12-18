@@ -7,6 +7,7 @@ scipy
 wradlib
 xradar
 xarray
-websockets
 requests-cache
+websockets
+keyring
 nicegui>=2,<3
