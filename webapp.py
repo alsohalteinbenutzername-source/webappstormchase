@@ -1965,17 +1965,20 @@ async def file_report() -> None:
 
 def main() -> None:
     app.on_startup(lambda: asyncio.create_task(start_lightning_stream()))
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8080"))
+    storage_secret = (
+        os.environ.get("STORMCHASE_WEB_STORAGE_SECRET")
+        or secrets.token_urlsafe(32)
+    )
     ui.run(
         title="StormChase",
-        host="127.0.0.1",
-        port=8080,
+        host=host,
+        port=port,
         favicon="⚡",
         reload=False,
-        show=True,
-        storage_secret=(
-            os.environ.get("STORMCHASE_WEB_STORAGE_SECRET")
-            or secrets.token_urlsafe(32)
-        ),
+        show=False,
+        storage_secret=storage_secret,
     )
 
 

@@ -7,10 +7,6 @@ scipy
 wradlib
 xradar
 xarray
-pyinstaller
-winrt-Windows.Devices.Geolocation
 websockets
-keyring
 requests-cache
-PySide6>=6.8,<7
 nicegui>=2,<3
