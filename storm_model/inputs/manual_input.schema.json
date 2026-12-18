@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StormAnalyzer manual environment input",
+  "description": "Meteorological inputs; units are documented in storm_model/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cape", "high_shear", "low_shear", "dewpoint", "srh", "cin", "lcl",
+    "humidity", "temperature", "lapse", "srh_0_1km", "srh_0_3km",
+    "srh_efficiency", "shear_0_500m", "critical_angle", "low_level_lapse",
+    "cape_0_3km", "lfc", "mlcape", "mllcl", "mlcin", "mucape",
+    "effective_srh", "effective_bwd", "effective_base_height"
+  ],
+  "properties": {
+    "cape": { "type": "number", "description": "Primary CAPE value used by the storm-risk score (J/kg)." },
+    "high_shear": { "type": "number", "description": "850–500 hPa bulk shear (knots)." },
+    "low_shear": { "type": "number", "description": "10 m–850 hPa bulk shear (knots)." },
+    "dewpoint": { "type": "number", "description": "2 m dew point (°C)." },
+    "srh": { "type": "number", "description": "Legacy helicity input (m²/s²)." },
+    "cin": { "type": "number", "description": "Convective inhibition (J/kg)." },
+    "lcl": { "type": "number", "description": "LCL above ground (m)." },
+    "humidity": { "type": "number", "description": "2 m relative humidity (%)." },
+    "temperature": { "type": "number", "description": "2 m air temperature (°C)." },
+    "lapse": { "type": "number", "description": "700–500 hPa lapse rate (°C/km)." },
+    "srh_0_1km": { "type": "number", "description": "0–1 km SRH (m²/s²)." },
+    "srh_0_3km": { "type": "number", "description": "0–3 km SRH (m²/s²)." },
+    "srh_efficiency": { "type": "number", "description": "Helicity efficiency (0–1)." },
+    "shear_0_500m": { "type": "number", "description": "0–500 m bulk shear (m/s)." },
+    "critical_angle": { "type": "number", "description": "Hodograph critical angle (degrees, 0–180)." },
+    "low_level_lapse": { "type": "number", "description": "Surface–2 km lapse rate (°C/km)." },
+    "cape_0_3km": { "type": "number", "description": "Surface-parcel 0–3 km CAPE (J/kg)." },
+    "lfc": { "type": "number", "description": "LFC above ground (m); 6000 means not found." },
+    "mlcape": { "type": "number", "description": "Mixed-layer CAPE (J/kg)." },
+    "mllcl": { "type": "number", "description": "Mixed-layer LCL above ground (m)." },
+    "mlcin": { "type": "number", "description": "Mixed-layer CIN (J/kg)." },
+    "mucape": { "type": "number", "description": "Most-unstable CAPE (J/kg), used by effective-layer and elevated-hail scoring." },
+    "effective_srh": { "type": "number", "description": "Effective-layer SRH (m²/s²)." },
+    "effective_bwd": { "type": "number", "description": "Effective-layer bulk wind difference (m/s)." },
+    "effective_base_height": { "type": "number", "description": "Effective-layer base AGL (m)." },
+    "dcape": { "type": "number", "minimum": 0, "description": "Optional downdraft CAPE (J/kg); used for experimental downburst wind scoring." }
+  }
+}
