@@ -5,6 +5,7 @@ import base64
 import html
 import io
 import json
+import logging
 import math
 import os
 import secrets
@@ -48,6 +49,8 @@ from warning_system import (
     point_in_warning_polygon,
     validate_warning_payload,
 )
+
+LOGGER = logging.getLogger("stormchase")
 
 BACKGROUND = "#0b1116"
 PANEL = "#151f24"
@@ -121,7 +124,23 @@ STATE: dict[str, Any] = {
 }
 
 
+_OVERLAY_CACHE: dict[tuple[int, str], tuple[RadarFrame, str]] = {}
+
+
 def radar_overlay(frame: RadarFrame, product: str = "Reflectivity") -> str:
+    """Render each frame/product once; the PNG is reused by every redraw and client."""
+    key = (id(frame), product)
+    cached = _OVERLAY_CACHE.get(key)
+    if cached is not None:
+        return cached[1]
+    result = _render_radar_overlay(frame, product)
+    _OVERLAY_CACHE[key] = (frame, result)  # keeps frame alive so id() stays unique
+    while len(_OVERLAY_CACHE) > 4:
+        _OVERLAY_CACHE.pop(next(iter(_OVERLAY_CACHE)))
+    return result
+
+
+def _render_radar_overlay(frame: RadarFrame, product: str = "Reflectivity") -> str:
     values = frame.geographic_values
     west, east, south, north = frame.extent
     figure, axis = plt.subplots(figsize=(10, 8), dpi=120)
@@ -171,7 +190,8 @@ async def _refresh_data_once() -> None:
     try:
         radar_result = await asyncio.to_thread(fetch_latest_radar)
     except Exception as error:
-        errors.append(f"DWD reflectivity: {error}")
+        LOGGER.exception("DWD reflectivity fetch failed")
+        errors.append(f"DWD reflectivity: {type(error).__name__}: {error}")
 
     try:
         supabase = STATE["supabase"]
@@ -181,7 +201,8 @@ async def _refresh_data_once() -> None:
         if storm_result is None:
             storm_result = await asyncio.to_thread(fetch_latest_storm_cells)
     except Exception as error:
-        errors.append(f"KONRAD3D: {error}")
+        LOGGER.exception("KONRAD3D fetch failed")
+        errors.append(f"KONRAD3D: {type(error).__name__}: {error}")
 
     try:
         if STATE["supabase"] is not None:
@@ -189,7 +210,8 @@ async def _refresh_data_once() -> None:
                 STATE["supabase"].active_community_warnings
             )
     except Exception as error:
-        errors.append(f"Community warnings: {error}")
+        LOGGER.exception("Community warnings fetch failed")
+        errors.append(f"Community warnings: {type(error).__name__}: {error}")
 
     if radar_result is not None:
         STATE["radar"] = radar_result
@@ -200,7 +222,8 @@ async def _refresh_data_once() -> None:
                 radar_result.timestamp,
             )
         except Exception as error:
-            errors.append(f"Rain echo analysis: {error}")
+            LOGGER.exception("Rain echo analysis failed")
+            errors.append(f"Rain echo analysis: {type(error).__name__}: {error}")
     if storm_result is not None:
         STATE["storm_update"] = storm_result
         if storm_result.timestamp is not None:
@@ -213,7 +236,8 @@ async def _refresh_data_once() -> None:
         try:
             await load_velocity_radar()
         except Exception as error:
-            errors.append(f"DWD velocity: {error}")
+            LOGGER.exception("DWD velocity fetch failed")
+            errors.append(f"DWD velocity: {type(error).__name__}: {error}")
 
     STATE["last_refresh"] = datetime.now(timezone.utc)
     STATE["error"] = "; ".join(errors) if errors else None
@@ -228,6 +252,12 @@ async def _refresh_data_once() -> None:
         f"Radar {radar_time}  ·  {storm_count} storm cells  ·  "
         f"{rain_count} rain echoes"
     )
+    try:
+        import resource  # Linux/macOS only
+        peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    except Exception:
+        peak_mb = -1.0
+    LOGGER.info("Refresh done: %s | errors=%s | peak RSS %.0f MB", STATE["status"], errors or "none", peak_mb)
     await update_web_ui()
     ui.notify(
         "Data refresh complete" if not errors else "Refresh completed with errors",
@@ -1964,6 +1994,7 @@ async def file_report() -> None:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app.on_startup(lambda: asyncio.create_task(start_lightning_stream()))
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
