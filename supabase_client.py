@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import keyring
+from keyring.errors import NoKeyringError, PasswordDeleteError
 
 from config import SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
 from lightning import LightningStrike
@@ -33,6 +34,18 @@ DAILY_GENERAL_WEATHER_GRID_POINT_COUNT = 744
 DAILY_GENERAL_WEATHER_GRID_PAGE_SIZE = 100
 KEYRING_SERVICE = "StormChase Supabase"
 USERNAME_PATTERN = re.compile(r"[a-z0-9_]{3,24}\Z")
+
+_MEMORY_SESSIONS: dict[str, str] = {}
+_MEMORY_LOCK = RLock()
+
+
+def _keyring_available() -> bool:
+    try:
+        backend = keyring.get_keyring()
+    except Exception:
+        return False
+    name = type(backend).__name__.lower()
+    return "fail" not in name and "null" not in name and "chainer" not in name
 
 
 def _normalized_username(username: str) -> str:
@@ -264,26 +277,57 @@ class SupabaseClient:
             },
             separators=(",", ":"),
         )
-        try:
-            keyring.set_password(KEYRING_SERVICE, self.config.url, value)
-        except Exception as error:
-            self.session_persistence_error = (
-                f"Windows secure session storage failed: "
-                f"{type(error).__name__}: {error}"
-            )
+        if _keyring_available():
+            try:
+                keyring.set_password(KEYRING_SERVICE, self.config.url, value)
+            except NoKeyringError:
+                with _MEMORY_LOCK:
+                    _MEMORY_SESSIONS[self.config.url] = value
+                self.session_persistence_error = None
+            except Exception as error:
+                with _MEMORY_LOCK:
+                    _MEMORY_SESSIONS[self.config.url] = value
+                self.session_persistence_error = (
+                    f"Secure session storage unavailable, using process memory: "
+                    f"{type(error).__name__}: {error}"
+                )
+            else:
+                self.session_persistence_error = None
         else:
+            with _MEMORY_LOCK:
+                _MEMORY_SESSIONS[self.config.url] = value
             self.session_persistence_error = None
 
     def _remove_saved_session(self) -> None:
+        with _MEMORY_LOCK:
+            _MEMORY_SESSIONS.pop(self.config.url, None)
+        if not _keyring_available():
+            return
         try:
             keyring.delete_password(KEYRING_SERVICE, self.config.url)
-        except keyring.errors.PasswordDeleteError:
+        except (PasswordDeleteError, NoKeyringError):
             pass
         except Exception as error:
             self.session_persistence_error = (
                 f"Could not remove the saved report identity: "
                 f"{type(error).__name__}: {error}"
             )
+
+    def _read_saved_session(self) -> str | None:
+        if _keyring_available():
+            try:
+                saved = keyring.get_password(KEYRING_SERVICE, self.config.url)
+                if saved:
+                    return saved
+            except NoKeyringError:
+                pass
+            except Exception as error:
+                raise SupabaseError(
+                    f"Unable to read the saved report identity: "
+                    f"{type(error).__name__}: {error}"
+                ) from error
+        with _MEMORY_LOCK:
+            return _MEMORY_SESSIONS.get(self.config.url)
 
     def _clear_session(self, notice: str) -> None:
         with self._session_lock:
@@ -401,13 +445,7 @@ class SupabaseClient:
         return updated_user
 
     def restore_session(self) -> AuthUser | None:
-        try:
-            saved = keyring.get_password(KEYRING_SERVICE, self.config.url)
-        except Exception as error:
-            raise SupabaseError(
-                f"Unable to read the saved Windows report identity: "
-                f"{type(error).__name__}: {error}"
-            ) from error
+        saved = self._read_saved_session()
         if not saved:
             return None
         try:
@@ -1029,7 +1067,6 @@ class SupabaseClient:
                     "it cannot be recovered."
                 )
             raise
-
 
     def is_stormchase_admin(self) -> bool:
         """Ask the database whether the current authenticated identity is an admin."""
