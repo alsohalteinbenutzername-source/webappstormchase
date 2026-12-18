@@ -52,6 +52,18 @@ from warning_system import (
 
 LOGGER = logging.getLogger("stormchase")
 
+
+def _rss_mb() -> float:
+    """Current resident memory in MB (Linux); -1 if unavailable."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) / 1024
+    except (OSError, ValueError):
+        pass
+    return -1.0
+
 BACKGROUND = "#0b1116"
 PANEL = "#151f24"
 MUTED = "#97a5aa"
@@ -213,14 +225,20 @@ async def _refresh_data_once() -> None:
         LOGGER.exception("Community warnings fetch failed")
         errors.append(f"Community warnings: {type(error).__name__}: {error}")
 
+    LOGGER.info("MEM after fetching radar + KONRAD3D: %.0f MB", _rss_mb())
     if radar_result is not None:
         STATE["radar"] = radar_result
         try:
-            detected = await asyncio.to_thread(detect_rain_cells, radar_result)
-            STATE["rain_cells"] = STATE["rain_tracker"].update(
-                detected,
-                radar_result.timestamp,
-            )
+            if os.environ.get("STORMCHASE_DISABLE_RAIN_ECHOES") == "1":
+                LOGGER.info("Rain-echo detection disabled by STORMCHASE_DISABLE_RAIN_ECHOES")
+            else:
+                LOGGER.info("MEM before rain-echo detection: %.0f MB (grid %s)", _rss_mb(), radar_result.reflectivity.shape)
+                detected = await asyncio.to_thread(detect_rain_cells, radar_result)
+                LOGGER.info("MEM after rain-echo detection: %.0f MB", _rss_mb())
+                STATE["rain_cells"] = STATE["rain_tracker"].update(
+                    detected,
+                    radar_result.timestamp,
+                )
         except Exception as error:
             LOGGER.exception("Rain echo analysis failed")
             errors.append(f"Rain echo analysis: {type(error).__name__}: {error}")
@@ -258,6 +276,7 @@ async def _refresh_data_once() -> None:
     except Exception:
         peak_mb = -1.0
     LOGGER.info("Refresh done: %s | errors=%s | peak RSS %.0f MB", STATE["status"], errors or "none", peak_mb)
+    LOGGER.info("MEM before drawing map: %.0f MB", _rss_mb())
     await update_web_ui()
     ui.notify(
         "Data refresh complete" if not errors else "Refresh completed with errors",
